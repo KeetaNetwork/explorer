@@ -20,7 +20,14 @@ interface WebConfig {
 	 * Available networks
 	 */
 	availableNetworks: string[];
+
+	/**
+	 * How the files reach the bucket (default: 'objects-retain')
+	 */
+	upload?: StaticWebAppUpload;
 }
+
+export type StaticWebAppUpload = components.gcp.apps.StaticWebAppUpload;
 
 export class Web extends pulumi.ComponentResource {
 
@@ -153,19 +160,18 @@ export class Web extends pulumi.ComponentResource {
 		}
 
 		/*
-		 * Sync the "web" directory with the bucket. The upload mode comes
-		 * from the stack configuration "keeta-pulumi-components:staticWebAppUpload",
-		 * the same one StaticWebApp uses: "objects-retain" (the default)
-		 * keeps one BucketObject per file, each retained on delete
-		 * ("objects" retains only assets/), and "sync" uploads with one
-		 * BucketSync. A stack runs one deploy with
-		 * "objects-retain" before it switches to "sync", so removing the
-		 * objects does not delete the synced files.
+		 * Sync the "web" directory with the bucket, the same ways
+		 * StaticWebApp does: "objects-retain" (the default) keeps one
+		 * BucketObject per file, each retained on delete ("objects"
+		 * retains only assets/), and "sync" uploads with one BucketSync.
+		 * A deployment runs once with "objects-retain" before it switches
+		 * to "sync", so removing the objects does not delete the synced
+		 * files.
 		 *
 		 * Files under assets/ are content-hashed, so they are never
 		 * deleted: a page of an older version keeps loading them.
 		 */
-		const upload = components.gcp.apps.resolveStaticWebAppUpload(undefined)
+		const upload = config.upload ?? "objects-retain"
 		if (upload === "sync") {
 			new components.gcp.bucket.BucketSync(`${name}-sync`, {
 				bucketName: bucket.name,
