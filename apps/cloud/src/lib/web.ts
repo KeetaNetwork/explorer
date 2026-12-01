@@ -3,6 +3,7 @@ import * as gcp from '@pulumi/gcp';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as components from '@keetanetwork/pulumi-components';
 
 interface WebConfig {
 	/**
@@ -131,49 +132,68 @@ export class Web extends pulumi.ComponentResource {
 		this.backendBucket = backendBucket
 
 		/*
-		 * Sync the "web" directory with the bucket
+		 * Cache headers: index.html for 10 seconds, the hashed assets
+		 * for 1 day, everything else for 5 minutes
 		 */
-		new GoogleCloudFolderWithArgs(`${name}-dir-v2`, {
-			bucketName: bucket.name,
-			path: tempDir,
-			deleteAfterUpload: true,
-			filter: function (file) {
-				if (file === ".done") {
-					return false
-				}
-				return true
-			},
-			options: {
-				object: {
-					/*
-					 * For Bucket Objects, set the cache control based on the
-					 * file name
-					 */
-					cacheControl: "public, max-age=300",
-				},
-				generated: function (fileName: string) {
-					/*
-					 * For Bucket Objects, set the cache control based on the
-					 * file name
-					 */
-					let ttl: number
-					if (fileName === "index.html") {
-						/** The index.html file should be cached for 10 seconds */
-						ttl = 10
-					} else if (fileName.startsWith("assets/")) {
-						/** The assets should be cached for 1 day since they have hashed names */
-						ttl = 86400
-					} else {
-						/** Everything else should be cached for 5 minutes */
-						ttl = 300
-					}
+		const cacheControlOf = function(fileName: string): string {
+			let ttl: number
+			if (fileName === "index.html") {
+				ttl = 10
+			} else if (fileName.startsWith("assets/")) {
+				ttl = 86400
+			} else {
+				ttl = 300
+			}
 
-					return {
-						cacheControl: `public, max-age=${ttl}`,
-					}
+			return `public, max-age=${ttl}`
+		}
+
+		const filter = function(file: string) {
+			return file !== ".done"
+		}
+
+		/*
+		 * Sync the "web" directory with the bucket. The upload mode comes
+		 * from the stack configuration "keeta-pulumi-components:staticWebAppUpload",
+		 * the same one StaticWebApp uses: "objects-retain" (the default)
+		 * keeps one BucketObject per file, each retained on delete
+		 * ("objects" retains only assets/), and "sync" uploads with one
+		 * BucketSync. A stack runs one deploy with
+		 * "objects-retain" before it switches to "sync", so removing the
+		 * objects does not delete the synced files.
+		 *
+		 * Files under assets/ are content-hashed, so they are never
+		 * deleted: a page of an older version keeps loading them.
+		 */
+		const upload = components.gcp.apps.resolveStaticWebAppUpload(undefined)
+		if (upload === "sync") {
+			new components.gcp.bucket.BucketSync(`${name}-sync`, {
+				bucketName: bucket.name,
+				path: tempDir,
+				filter,
+				computeCacheControl: cacheControlOf,
+				retainPrefixes: ["assets/"],
+				deleteAfterUpload: true,
+				project: bucket.project,
+			}, { parent: this })
+		} else {
+			new GoogleCloudFolderWithArgs(`${name}-dir-v2`, {
+				bucketName: bucket.name,
+				path: tempDir,
+				deleteAfterUpload: true,
+				filter,
+				options: {
+					generated: function (fileName: string) {
+						return {
+							cacheControl: cacheControlOf(fileName),
+						}
+					},
 				},
-			},
-		})
+				retain: function (fileName: string) {
+					return upload === "objects-retain" || fileName.startsWith("assets/")
+				},
+			})
+		}
 
 		this.registerOutputs({
 			backendBucket: this.backendBucket,
@@ -223,6 +243,12 @@ export interface GoogleCloudFolderArgs {
 	 * Filter to apply to the files in the directory
 	 */
 	filter?: (file: string) => boolean
+
+	/**
+	 * Whether the object of a file stays in the bucket when it leaves
+	 * the program (default: none does)
+	 */
+	retain?: (file: string) => boolean
 }
 
 class GoogleCloudFolderWithArgs extends pulumi.ComponentResource {
@@ -321,6 +347,7 @@ class GoogleCloudFolderWithArgs extends pulumi.ComponentResource {
 				{
 					parent: this,
 					deleteBeforeReplace: true,
+					retainOnDelete: args.retain?.(file) ?? false,
 				},
 			)
 
