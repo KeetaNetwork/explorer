@@ -1,0 +1,11 @@
+# Keep the Docker build context to what the image build needs. The image
+# runs npm ci itself, so node_modules never belongs in it, and leaving it
+# out keeps the image fingerprint stable when the deployer reinstalls.
+node_modules
+.git
+.env
+coverage
+.coverage
+*.log
+*.tgz
+.DS_Store

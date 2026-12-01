@@ -67,11 +67,12 @@ dist/cloud: dist/cloud/.done
 	@touch dist/cloud
 
 
-dist/.done: dist/web dist/server dist/cloud src/docker/Dockerfile
+dist/.done: dist/web dist/server dist/cloud src/docker/Dockerfile src/docker/.dockerignore
 	@echo "[cloud] Dist is ready."
 	-rm dist/keetanetwork-explorer-*.tgz
 	-rm dist/Dockerfile
 	cp src/docker/Dockerfile dist/Dockerfile
+	cp src/docker/.dockerignore dist/.dockerignore
 	cd dist && npm pack && mv keetanetwork-explorer-*.tgz keetanetwork-explorer-cloud.tgz
 	@touch dist/.done
 
