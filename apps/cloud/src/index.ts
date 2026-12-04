@@ -6,6 +6,7 @@ import type { ConfigLoadBalancer } from './lib/load-balancer';
 import { LoadBalancer } from './lib/load-balancer';
 import type { ConfigNetwork } from './lib/network';
 import { Network } from './lib/network';
+import type { StaticWebAppUpload } from './lib/web';
 import type { ConfigAuthentication, ConfigService } from './lib/service';
 import { Service } from './lib/service';
 import { Web } from './lib/web';
@@ -33,6 +34,18 @@ export type ConfigExplorerDeployment = {
 	 * Use this to enable OAuth2 authentication for the services
 	 */
 	authentication?: ConfigAuthentication;
+
+	/**
+	 * Web (static site) configuration
+	 */
+	web?: {
+		/**
+		 * How the web files reach the bucket: 'objects-retain' (the
+		 * default), 'objects' or 'sync'. Run one deploy with
+		 * 'objects-retain' before switching to 'sync'.
+		 */
+		upload?: StaticWebAppUpload;
+	};
 
 	/**
 	 * Services configuration
@@ -216,6 +229,7 @@ export class ExplorerDeployment extends pulumi.ComponentResource {
 			defaultNetwork: this.config.services.defaultNetwork,
 			availableNetworks: this.config.services.availableNetworks ?? [this.config.services.defaultNetwork],
 			serverUrl: this.config.services.serverUrl,
+			upload: this.config.web?.upload,
 		}, { provider: this.provider });
 
 		/**
