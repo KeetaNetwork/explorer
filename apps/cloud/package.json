@@ -13,11 +13,6 @@
 	},
 	"main": "./cloud/index.cjs",
 	"types": "./cloud/index.d.cts",
-	"exports": {
-		".": {
-			"import": "./cloud/index.cjs"
-		}
-	},
 	"scripts": {
 		"tsc": "tsc",
 		"tsup": "tsup",
