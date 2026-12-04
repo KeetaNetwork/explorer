@@ -265,6 +265,8 @@ const mapOperationTransformer: { [key in OperationType]: OperationTransformer } 
 	[ContractOperationType.CONTRACT_DEPLOY]: operationContractAsTransaction,
 	[ContractOperationType.CONTRACT_CALL]: operationContractAsTransaction,
 	[ContractOperationType.CONTRACT_ORDER]: operationContractAsTransaction,
+	// CONTRACT_UPGRADE, by number as ContractOperationType does, for clients without it: not shown yet, so it keeps its place in the history
+	[12]: operationUnknownAsTransaction,
 	[KeetaNetLib.lib.Block.OperationType.SEND]: operationSendAsTransaction,
 	[KeetaNetLib.lib.Block.OperationType.RECEIVE]: operationReceiveAsTransaction,
 	[KeetaNetLib.lib.Block.OperationType.TOKEN_ADMIN_MODIFY_BALANCE]: operationTokenAdminModifyBalanceAsTransaction,
