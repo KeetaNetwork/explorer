@@ -6,8 +6,9 @@ import { ContractCallList } from './ContractCallList';
 
 /**
  * The contract calls in a block's staple, with their decoded instructions
- * and the outcomes the staple's votes carry (only with contract views
- * enabled, on a local network)
+ * and their outcomes: the votes of the staple that ran each, this one or a
+ * later one ordering it (only with contract views enabled, on a local
+ * network)
  */
 export function StapleContractCalls({ blockhash }: { blockhash: string }) {
 	const sdk = useClientSDK();
@@ -43,7 +44,7 @@ export function StapleContractCalls({ blockhash }: { blockhash: string }) {
 	return(<CardContainer title={`Contract calls in this staple (${data.calls.length})`}>
 		{!data.hasOutcomes && (
 			<div className='p-4'>
-				<Typography size="sm" className='text-slate-500'>The staple's votes carry no outcomes for these calls.</Typography>
+				<Typography size="sm" className='text-slate-500'>No staple has run these calls yet.</Typography>
 			</div>
 		)}
 		<ContractCallList calls={data.calls} showContract />

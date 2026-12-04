@@ -192,7 +192,7 @@ export function ContractCallList({ calls, showContract = false }: { calls: Contr
 			return(<div key={`${call.block}:${call.operationIndex}`} className={twMerge('p-4 flex flex-col gap-2', failed && 'bg-error/5')}>
 				<div className='flex flex-wrap items-center justify-between gap-3'>
 					<div className='flex flex-wrap items-center gap-3 min-w-0'>
-						{!outcome && <StatusPill tone='neutral' title="The staple's votes carry no outcome for this call">No outcome</StatusPill>}
+						{!outcome && <StatusPill tone='neutral' title='Its sequencer has not run it yet, or the votes that ran it carry no outcome'>Not run yet</StatusPill>}
 						{outcome && !failed && <StatusPill tone='success'>Success</StatusPill>}
 						{failed && <StatusPill tone='error' title={failed.kind}>Failed</StatusPill>}
 						<Instruction instruction={call.instruction} data={call.data} />
@@ -209,6 +209,7 @@ export function ContractCallList({ calls, showContract = false }: { calls: Contr
 					<span className='inline-flex items-center gap-2'><Label>Caller</Label><TextAccountLink publicKey={call.caller} truncateChars={8} /></span>
 					{showContract && <span className='inline-flex items-center gap-2'><Label>Contract</Label><TextAccountLink publicKey={call.contract} truncateChars={8} /></span>}
 					<span className='inline-flex items-center gap-2'><Label>Block</Label><TextBlockLink blockhash={call.block} truncateChars={6} /></span>
+					{call.ranIn && call.ranIn.block !== call.block && <span className='inline-flex items-center gap-2' title="The staple whose representatives' votes carry the call's outcome"><Label>Ran in</Label><TextBlockLink blockhash={call.ranIn.block} truncateChars={6} /></span>}
 					{call.funds.length > 0 && (
 						<span className='inline-flex items-center gap-2'>
 							<Label>Funds</Label>

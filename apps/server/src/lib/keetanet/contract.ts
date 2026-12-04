@@ -13,6 +13,7 @@ import {
 	isContractCall,
 	isContractDeploy,
 	isContractOrder,
+	contractEscrowAddress,
 	stapleContractOutcomes,
 	type ContractCallOperation,
 	type ContractCallOutcome,
@@ -105,12 +106,17 @@ export type ContractCallDetails = {
 	/** Instruction data, hex */
 	data: string;
 	accounts: { owner: string, id: string, writable: boolean, kind: string | null }[];
-	/** Tokens the block sent the contract before the call (since any earlier call to it) */
+	/** Tokens the block sent the call's escrow account (or, before calls had one, the contract) before the call */
 	funds: { token: string, amount: string }[];
 	/** Position in the order the contract's sequencer gave, if it ordered it */
 	order: number | null;
 	instruction: DecodedOrError | null;
-	/** `null` if the staple's votes carry no outcome for it */
+	/**
+	 * The staple that ran the call, whose votes carry its outcome, and its
+	 * block ordering the call; `null` until its sequencer runs it
+	 */
+	ranIn: { voteStapleHash: string, block: string } | null;
+	/** `null` until a staple has run the call */
 	outcome: ContractCallOutcomeDetails | null;
 };
 
@@ -132,6 +138,10 @@ const MAX_STATE_LIMIT = 200;
 const DEFAULT_STATE_LIMIT = 50;
 /** Pages of history searched for the block that deployed a contract's code */
 const MAX_DEPLOY_SEARCH_PAGES = 20;
+/** Pages of a contract's history searched for the staple that ran a call */
+const MAX_RUN_SEARCH_PAGES = 10;
+/** Calls whose run was found, by call: a run never changes */
+const MAX_CACHED_RUNS = 1000;
 
 /**
  * Contract code by network, contract and hash: code never changes for a
@@ -194,7 +204,9 @@ function effectDetails(effect: ContractEffect): ContractEffectDetails {
 }
 
 /**
- * A contract call in a staple, with what it needs to be described
+ * A contract call, with what it needs to be described: the staple holding
+ * its block, and the staple that ran it (the same one, or a later one
+ * ordering it), whose votes carry its outcome
  */
 type CallSite = {
 	staple: VoteStaple;
@@ -203,72 +215,112 @@ type CallSite = {
 	operation: ContractCallOperation;
 	funds: { token: string, amount: bigint }[];
 	order: number | null;
+	ranIn: { staple: VoteStaple, block: Block } | null;
 	outcome: ContractCallOutcome | null;
 };
 
-/**
- * Every contract call in a staple, in block and operation order, with its
- * funds, its place in its sequencer's order and its outcome
- */
-function stapleCallSites(staple: VoteStaple): CallSite[] {
-	let outcomes: ContractCallOutcome[] | null = null;
-	try {
-		outcomes = stapleContractOutcomes(staple);
-	} catch {
-		outcomes = null;
-	}
+function callKey(block: { toString(): string }, operationIndex: number): string {
+	return(`${block.toString()}:${operationIndex}`);
+}
 
-	const order = new Map<string, number>();
+/** The outcomes a staple's votes carry, `null` if none (or they do not decode) */
+function outcomesOf(staple: VoteStaple): ContractCallOutcome[] | null {
+	try {
+		return(stapleContractOutcomes(staple));
+	} catch {
+		return(null);
+	}
+}
+
+function outcomeOf(outcomes: ContractCallOutcome[] | null, key: string): ContractCallOutcome | null {
+	return(outcomes?.find(candidate => callKey(candidate.block, candidate.operationIndex) === key) ?? null);
+}
+
+/**
+ * The calls a staple's orderings run, by call: the block ordering each, its
+ * place in that order and where the call is
+ */
+function stapleOrderings(staple: VoteStaple): Map<string, { block: Block, position: number, call: { block: string, operationIndex: number } }> {
+	const orderings = new Map<string, { block: Block, position: number, call: { block: string, operationIndex: number } }>();
 	for (const block of staple.blocks) {
 		for (const operation of blockOperations(block)) {
 			if (!isContractOrder(operation)) {
 				continue;
 			}
 			operation.calls.forEach((call, position) => {
-				order.set(`${call.block.toString()}:${call.operationIndex}`, position);
+				orderings.set(callKey(call.block, call.operationIndex), { block, position, call: { block: call.block.toString(), operationIndex: call.operationIndex } });
 			});
 		}
 	}
+	return(orderings);
+}
 
-	const sites: CallSite[] = [];
-	for (const block of staple.blocks) {
-		const blockHash = block.hash.toString();
-		/* Tokens sent to each contract since the block's last call to it */
-		const pending = new Map<string, Map<string, bigint>>();
+/**
+ * The contract calls in a block, each with the tokens the block sent before
+ * it to its escrow account (or, before calls had one, to the contract since
+ * the block's last call to it)
+ */
+function blockCalls(block: Block): { operationIndex: number, operation: ContractCallOperation, funds: { token: string, amount: bigint }[] }[] {
+	const pending = new Map<string, Map<string, bigint>>();
+	const calls: { operationIndex: number, operation: ContractCallOperation, funds: { token: string, amount: bigint }[] }[] = [];
 
-		blockOperations(block).forEach((operation, operationIndex) => {
-			if (operation.type === KeetaNetLib.lib.Block.OperationType.SEND) {
-				const send = operation as unknown as { to: GenericAccount, token: GenericAccount, amount: bigint };
-				const to = publicKey(send.to);
-				const tokens = pending.get(to) ?? new Map<string, bigint>();
-				const token = publicKey(send.token);
-				tokens.set(token, (tokens.get(token) ?? 0n) + send.amount);
-				pending.set(to, tokens);
-				return;
+	blockOperations(block).forEach((operation, operationIndex) => {
+		if (operation.type === KeetaNetLib.lib.Block.OperationType.SEND) {
+			const send = operation as unknown as { to: GenericAccount, token: GenericAccount, amount: bigint };
+			const to = publicKey(send.to);
+			const tokens = pending.get(to) ?? new Map<string, bigint>();
+			const token = publicKey(send.token);
+			tokens.set(token, (tokens.get(token) ?? 0n) + send.amount);
+			pending.set(to, tokens);
+			return;
+		}
+
+		if (!isContractCall(operation)) {
+			return;
+		}
+
+		const escrow = contractEscrowAddress(block.account, block.previous, operationIndex);
+		const funds = new Map<string, bigint>();
+		for (const destination of [publicKey(operation.contract), ...(escrow ? [publicKey(escrow)] : [])]) {
+			for (const [token, amount] of pending.get(destination) ?? []) {
+				funds.set(token, (funds.get(token) ?? 0n) + amount);
 			}
+			pending.delete(destination);
+		}
+		calls.push({ operationIndex, operation, funds: [...funds.entries()].map(([token, amount]) => ({ token, amount })) });
+	});
 
-			if (!isContractCall(operation)) {
-				return;
-			}
+	return(calls);
+}
 
-			const contract = publicKey(operation.contract);
-			const funds = [...(pending.get(contract) ?? new Map<string, bigint>()).entries()].map(([token, amount]) => ({ token, amount }));
-			pending.delete(contract);
+/**
+ * The contract calls in a staple's blocks, in block and operation order,
+ * each with its outcome if this staple ran it too
+ */
+function stapleCallSites(staple: VoteStaple): CallSite[] {
+	const outcomes = outcomesOf(staple);
+	const orderings = stapleOrderings(staple);
 
-			const outcome = outcomes?.find(candidate => candidate.block.toString() === blockHash && candidate.operationIndex === operationIndex) ?? null;
-			sites.push({
-				staple,
-				block,
-				operationIndex,
-				operation,
-				funds,
-				order: order.get(`${blockHash}:${operationIndex}`) ?? null,
-				outcome
-			});
+	return(staple.blocks.flatMap(block => blockCalls(block).map(({ operationIndex, operation, funds }) => {
+		const key = callKey(block.hash, operationIndex);
+		const outcome = outcomeOf(outcomes, key);
+		const ordering = orderings.get(key);
+		return({
+			staple,
+			block,
+			operationIndex,
+			operation,
+			funds,
+			order: ordering?.position ?? null,
+			ranIn: outcome ? { staple, block: ordering?.block ?? block } : null,
+			outcome
 		});
-	}
+	})));
+}
 
-	return(sites);
+/** The latest date of a staple's blocks */
+function stapleDate(staple: VoteStaple): number {
+	return(Math.max(...staple.blocks.map(block => block.date.getTime())));
 }
 
 /**
@@ -612,13 +664,80 @@ export class Contracts {
 			funds: site.funds.map(({ token, amount }) => ({ token, amount: amount.toString() })),
 			order: site.order,
 			instruction,
+			ranIn: site.ranIn ? { voteStapleHash: site.ranIn.staple.blocksHash.toString(), block: site.ranIn.block.hash.toString() } : null,
 			outcome: outcomeDetails
 		});
 	}
 
 	/**
+	 * Every contract call a staple holds or runs: the calls in its blocks,
+	 * then the calls its orderings run from earlier staples (each with the
+	 * outcome this staple's votes carry), in the order they ran
+	 */
+	async #stapleSites(staple: VoteStaple): Promise<CallSite[]> {
+		const held = stapleCallSites(staple);
+		const heldKeys = new Set(held.map(site => callKey(site.block.hash, site.operationIndex)));
+		const outcomes = outcomesOf(staple);
+
+		const ran = await Promise.all([...stapleOrderings(staple).entries()].filter(([key]) => !heldKeys.has(key)).map(async ([key, ordering]): Promise<CallSite | null> => {
+			const callStaple = await this.#network.client.getVoteStaple(ordering.call.block).catch(() => null);
+			const callBlock = callStaple?.blocks.find(block => block.hash.toString() === ordering.call.block);
+			const call = callBlock ? blockCalls(callBlock).find(entry => entry.operationIndex === ordering.call.operationIndex) : undefined;
+			if (!callStaple || !callBlock || !call) {
+				return(null);
+			}
+			return({ staple: callStaple, block: callBlock, ...call, order: ordering.position, ranIn: { staple, block: ordering.block }, outcome: outcomeOf(outcomes, key) });
+		}));
+
+		return([...held, ...ran.filter(site => site !== null)]);
+	}
+
+	readonly #runs = new Map<string, { staple: VoteStaple, block: Block, position: number }>();
+
+	/**
+	 * A call with the staple that ran it, if its own did not: the one with
+	 * the ordering on the contract's chain naming it, found in the
+	 * contract's history back to the call
+	 */
+	async #withRun(site: CallSite): Promise<CallSite> {
+		if (site.ranIn) {
+			return(site);
+		}
+
+		const key = callKey(site.block.hash, site.operationIndex);
+		let run = this.#runs.get(key) ?? null;
+		const contract = publicKey(site.operation.contract);
+		let startBlock: string | undefined;
+		for (let page = 0; run === null && page < MAX_RUN_SEARCH_PAGES; page++) {
+			const { staples, nextCursor } = await this.history(contract, { depth: MAX_HISTORY_DEPTH, startBlock });
+			for (const staple of staples) {
+				const ordering = stapleOrderings(staple).get(key);
+				if (ordering) {
+					run = { staple, block: ordering.block, position: ordering.position };
+					break;
+				}
+			}
+			const oldest = staples.at(-1);
+			if (!nextCursor || !oldest || stapleDate(oldest) < site.block.date.getTime()) {
+				break;
+			}
+			startBlock = nextCursor;
+		}
+
+		if (run === null) {
+			return(site);
+		}
+		if (this.#runs.size >= MAX_CACHED_RUNS) {
+			this.#runs.clear();
+		}
+		this.#runs.set(key, run);
+		return({ ...site, order: run.position, ranIn: { staple: run.staple, block: run.block }, outcome: outcomeOf(outcomesOf(run.staple), key) });
+	}
+
+	/**
 	 * A page of a contract's calls, most recent first, with the deployments
-	 * in the same page of history
+	 * in the same page of history. A call is listed where it ran, or, until
+	 * it runs, where it was made.
 	 */
 	async calls(contract: string, options: { startBlock?: string | undefined, depth?: number | undefined } = {}): Promise<{ calls: ContractCallDetails[], deployments: ContractDeployDetails[], nextCursor: string | null } | null> {
 		if (!this.supported) {
@@ -626,21 +745,24 @@ export class Contracts {
 		}
 
 		const { staples, nextCursor } = await this.history(contract, options);
-		const sites = staples.flatMap(staple => {
-			/* A staple's calls to this contract, in the order they ran */
-			const calls = stapleCallSites(staple).filter(site => sameAccount(site.operation.contract, contract));
-			return(calls.sort((left, right) => (left.order ?? Infinity) - (right.order ?? Infinity)).reverse());
-		});
+		const sites = await Promise.all(staples.map(async staple => {
+			const stapleHash = staple.blocksHash.toString();
+			const calls = await Promise.all((await this.#stapleSites(staple)).filter(site => sameAccount(site.operation.contract, contract)).map(site => this.#withRun(site)));
+			/* A staple's calls to this contract that it ran or, until they run, holds, in the order they ran */
+			const listed = calls.filter(site => site.ranIn === null || site.ranIn.staple.blocksHash.toString() === stapleHash);
+			return(listed.sort((left, right) => (left.order ?? Infinity) - (right.order ?? Infinity)).reverse());
+		}));
 
 		return({
-			calls: await Promise.all(sites.map(site => this.#describeCall(site))),
+			calls: await Promise.all(sites.flat().map(site => this.#describeCall(site))),
 			deployments: this.deploymentsIn(contract, staples),
 			nextCursor
 		});
 	}
 
 	/**
-	 * The contract calls in the staple holding a block, in order
+	 * The contract calls in the staple holding a block, in order: those in
+	 * its blocks and those it ran, each with its outcome wherever it ran
 	 */
 	async stapleCalls(blockhash: string): Promise<{ voteStapleHash: string, calls: ContractCallDetails[], hasOutcomes: boolean } | null> {
 		const staple = await this.#network.client.getVoteStaple(blockhash);
@@ -648,7 +770,7 @@ export class Contracts {
 			return(null);
 		}
 
-		const sites = stapleCallSites(staple);
+		const sites = await Promise.all((await this.#stapleSites(staple)).map(site => this.#withRun(site)));
 		return({
 			voteStapleHash: staple.blocksHash.toString(),
 			calls: await Promise.all(sites.map(site => this.#describeCall(site))),

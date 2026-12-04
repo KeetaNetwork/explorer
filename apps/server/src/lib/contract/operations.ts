@@ -119,6 +119,18 @@ function outcomesClass(): ContractOutcomesClass | null {
 	return(lib.Contract?.Outcomes ?? null);
 }
 
+type EscrowAddress = (caller: GenericAccount, previous: Block['previous'], operationIndex: number) => GenericAccount;
+
+/**
+ * The account a call's funds wait in until the staple that runs it takes
+ * them (the call at `operationIndex` of a block of `caller`'s following
+ * `previous`); `null` with a client whose calls have no escrow
+ */
+export function contractEscrowAddress(caller: GenericAccount, previous: Block['previous'], operationIndex: number): GenericAccount | null {
+	const lib = KeetaNetLib.lib as unknown as { Contract?: { escrowAddress?: EscrowAddress } };
+	return(lib.Contract?.escrowAddress?.(caller, previous, operationIndex) ?? null);
+}
+
 /**
  * The outcome of every contract call in a staple, as its votes carry it
  * (each vote carries the same one); `null` if they carry none
