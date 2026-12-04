@@ -26,7 +26,7 @@
 	},
 	"dependencies": {
 		"@google-cloud/dns": "4.0.0",
-		"@keetanetwork/pulumi-components": "2.1.0",
+		"@keetanetwork/pulumi-components": "2.1.1",
 		"@pulumi/gcp": "9.30.0",
 		"@pulumi/pulumi": "3.272.0"
 	},

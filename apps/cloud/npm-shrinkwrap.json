@@ -8,7 +8,7 @@
 			"name": "@keetanetwork/explorer",
 			"dependencies": {
 				"@google-cloud/dns": "4.0.0",
-				"@keetanetwork/pulumi-components": "2.1.0",
+				"@keetanetwork/pulumi-components": "2.1.1",
 				"@pulumi/gcp": "9.30.0",
 				"@pulumi/pulumi": "3.272.0"
 			},
@@ -758,9 +758,9 @@
 			}
 		},
 		"node_modules/@keetanetwork/pulumi-components": {
-			"version": "2.1.0",
-			"resolved": "https://npm.pkg.github.com/download/@KeetaNetwork/pulumi-components/2.1.0/2b1206bd3d8ffc14f4198b37cb4d99c95c668273",
-			"integrity": "sha512-wFFwLZQpz8gLutnd2q3h+6+xHoOLjn0aavPP3peE5kSd7rUCQYOCBq8rOa7U9XqSfXu+hXecDx4Ku5N3XAcXig==",
+			"version": "2.1.1",
+			"resolved": "https://npm.pkg.github.com/download/@KeetaNetwork/pulumi-components/2.1.1/8869c13cf1c381f6b7df25ae5c3f9e92cb12c7e6",
+			"integrity": "sha512-E4lVN2szbZHr0ygi7Pp//uu0PQSc7k8bsHbE7/si7j0wQCUrb9O8BiJYXPR5y8TuTF15mElUBYyGId8fF0kTjA==",
 			"license": "ISC",
 			"dependencies": {
 				"@balena/dockerignore": "1.0.2",
