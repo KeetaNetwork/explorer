@@ -99,6 +99,31 @@ export type ContractEffectDetails = {
 	name: string;
 	description: string;
 	metadata: string;
+} | {
+	kind: 'createToken';
+	contract: string;
+	token: string;
+	name: string;
+	description: string;
+	metadata: string;
+} | {
+	kind: 'mint';
+	contract: string;
+	token: string;
+	to: string;
+	amount: string;
+} | {
+	kind: 'burn';
+	contract: string;
+	token: string;
+	amount: string;
+} | {
+	kind: 'payout';
+	contract: string;
+	payee: string;
+	token: string;
+	amount: string;
+	external?: string | undefined;
 };
 
 export type ContractCallOutcomeDetails = {
@@ -231,17 +256,34 @@ function decodedOrError(result: { value?: DecodedValue | undefined, error?: stri
 }
 
 function effectDetails(effect: ContractEffect): ContractEffectDetails {
-	if (effect.kind === 'send') {
-		return({
-			kind: 'send',
-			from: publicKey(effect.from),
-			to: publicKey(effect.to),
-			token: publicKey(effect.token),
-			amount: effect.amount.toString(),
-			...(effect.external !== undefined ? { external: effect.external } : {})
-		});
+	switch (effect.kind) {
+		case 'send':
+			return({
+				kind: 'send',
+				from: publicKey(effect.from),
+				to: publicKey(effect.to),
+				token: publicKey(effect.token),
+				amount: effect.amount.toString(),
+				...(effect.external !== undefined ? { external: effect.external } : {})
+			});
+		case 'setInfo':
+			return({ kind: 'setInfo', account: publicKey(effect.account), name: effect.name, description: effect.description, metadata: effect.metadata });
+		case 'createToken':
+			return({ kind: 'createToken', contract: publicKey(effect.contract), token: publicKey(effect.token), name: effect.name, description: effect.description, metadata: effect.metadata });
+		case 'mint':
+			return({ kind: 'mint', contract: publicKey(effect.contract), token: publicKey(effect.token), to: publicKey(effect.to), amount: effect.amount.toString() });
+		case 'burn':
+			return({ kind: 'burn', contract: publicKey(effect.contract), token: publicKey(effect.token), amount: effect.amount.toString() });
+		case 'payout':
+			return({
+				kind: 'payout',
+				contract: publicKey(effect.contract),
+				payee: publicKey(effect.payee),
+				token: publicKey(effect.token),
+				amount: effect.amount.toString(),
+				...(effect.external !== undefined ? { external: effect.external } : {})
+			});
 	}
-	return({ kind: 'setInfo', account: publicKey(effect.account), name: effect.name, description: effect.description, metadata: effect.metadata });
 }
 
 /**
@@ -664,7 +706,7 @@ export class Contracts {
 		let totals = shieldedPoolTotals([]);
 		let after: string | null = null;
 		for (let page = 0; page < MAX_POOL_EVENT_PAGES; page++) {
-			const result = await client.listContractEvents(contract, { after, limit: POOL_EVENT_PAGE });
+			const result: { events: { reporter: GenericAccount, name: string | null, attributes: [string, string][] }[], after: string | null } = await client.listContractEvents(contract, { after, limit: POOL_EVENT_PAGE });
 			totals = shieldedPoolTotals(result.events.filter(event => sameAccount(event.reporter, contract)), totals);
 			if (result.events.length < POOL_EVENT_PAGE || result.after === null) {
 				return({ totals, complete: true });

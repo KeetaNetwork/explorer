@@ -97,6 +97,32 @@ export type ContractEffect = {
 	name: string;
 	description: string;
 	metadata: string;
+} | {
+	kind: 'createToken';
+	contract: GenericAccount;
+	token: GenericAccount;
+	name: string;
+	description: string;
+	metadata: string;
+} | {
+	kind: 'mint';
+	contract: GenericAccount;
+	token: GenericAccount;
+	to: GenericAccount;
+	amount: bigint;
+} | {
+	kind: 'burn';
+	contract: GenericAccount;
+	token: GenericAccount;
+	amount: bigint;
+} | {
+	/** A payment to an account outside the staple, delivered in a staple of its own */
+	kind: 'payout';
+	contract: GenericAccount;
+	payee: GenericAccount;
+	token: GenericAccount;
+	amount: bigint;
+	external?: string | undefined;
 };
 
 export interface ContractCallOutcome {

@@ -59,6 +59,40 @@ function Label({ children }: { children: ComponentChildren }) {
 }
 
 function Effect({ effect }: { effect: ContractEffectDetails }) {
+	if (effect.kind === 'payout') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Payout</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>from</Label>
+			<TextAccountLink publicKey={effect.contract} truncateChars={8} />
+			<Label>to</Label>
+			<TextAccountLink publicKey={effect.payee} truncateChars={8} />
+			{effect.external && <Label>(external {effect.external})</Label>}
+		</div>);
+	}
+	if (effect.kind === 'mint') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Mint</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>to</Label>
+			<TextAccountLink publicKey={effect.to} truncateChars={8} />
+		</div>);
+	}
+	if (effect.kind === 'burn') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Burn</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>by</Label>
+			<TextAccountLink publicKey={effect.contract} truncateChars={8} />
+		</div>);
+	}
+	if (effect.kind === 'createToken') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Create token</Typography>
+			<TextAccountLink publicKey={effect.token} truncateChars={8} />
+			<Typography size="sm">name "{effect.name}", description "{effect.description}"</Typography>
+		</div>);
+	}
 	if (effect.kind === 'send') {
 		return(<div className='flex flex-wrap items-center gap-2'>
 			<Typography size="sm" weight='semibold'>Send</Typography>
