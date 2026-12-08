@@ -13,7 +13,7 @@ interface ClientContextProps {
 	sdk: Signal<ExplorerClientSDK>;
 	updateNetworkConfig: (newConfig: NonNullable<ExplorerSDKConfig['networkConfig']>) => Promise<void>;
 }
-const ClientContext = createContext<ClientContextProps | undefined>(undefined);
+export const ClientContext = createContext<ClientContextProps | undefined>(undefined);
 
 /**
  * Provider for the client-side application.

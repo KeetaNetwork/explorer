@@ -16,6 +16,7 @@ import type { ComponentChildren } from "preact";
 import type { Operation } from "@/hooks/useTransactions";
 import { Numeric } from "@keetanetwork/web-ui/helpers/Numeric";
 import { asContractOperation, formatBytes } from "@/helpers/contract";
+import { shieldedPoolOperationLabel } from "@/components/Contract/ShieldedPool";
 
 export interface TransactionsTableProps {
 	operations: Operation[]
@@ -263,6 +264,19 @@ function contractOperationOf(row: Operation) {
 
 function renderRowUNKNOWN(row: Operation) {
 	const contractOperation = contractOperationOf(row);
+	if (contractOperation?.name === 'CONTRACT_CALL' && contractOperation.shieldedPool && contractOperation.shieldedPool !== 'deposit') {
+		/* A pool spend or admin call: the account submitted it, it paid no one */
+		return (
+			<>
+				<TableRowItem className='col-span-6' position="last">
+					<div className="flex items-center gap-1.5">
+						<Typography size="sm" className="text-slate-500">Pool</Typography>
+						<TextAccountLink publicKey={contractOperation.contract} truncateChars={10} />
+					</div>
+				</TableRowItem>
+			</>
+		)
+	}
 	if (contractOperation) {
 		/*
 		 * As for a SEND: who acted, the contract it acted on, and what it
@@ -320,6 +334,14 @@ const mapRenderers: { [key in Operation['type']]: (row: any) => ComponentChildre
 	UNKNOWN: renderRowUNKNOWN
 }
 
+function operationTypeLabel(row: Operation): string {
+	const contractOperation = contractOperationOf(row);
+	if (contractOperation?.name === 'CONTRACT_CALL' && contractOperation.shieldedPool) {
+		return(shieldedPoolOperationLabel(contractOperation.shieldedPool));
+	}
+	return(contractOperation?.name ?? row.type);
+}
+
 const renderRow = (row: Operation) => {
 	return(
 		<Fragment key={crypto.randomUUID()}>
@@ -328,7 +350,7 @@ const renderRow = (row: Operation) => {
 				{dayjs(row.block.date).fromNow()}
 			</Typography>
 			<Typography size="sm">
-				{contractOperationOf(row)?.name ?? row.type}
+				{operationTypeLabel(row)}
 			</Typography>
 			{mapRenderers?.[row.type](row as any) || renderRowUNKNOWN(row)}
 		</Fragment>

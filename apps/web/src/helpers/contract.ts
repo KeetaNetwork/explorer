@@ -1,4 +1,5 @@
 import * as Anchor from "@keetanetwork/anchor";
+import { shieldedPoolCallOp, type ShieldedPoolOpName } from "@keetanetwork/explorer-client";
 
 const KeetaNetLib = Anchor.KeetaNet;
 
@@ -33,6 +34,8 @@ export type ContractCallJSON = {
 	/** Instruction data, hex */
 	data: string;
 	gasLimit: string;
+	/** The shielded pool operation, if its accounts are a pool's (`null` otherwise) */
+	shieldedPool?: ShieldedPoolOpName | 'unknown' | null;
 };
 
 export type ContractOrderJSON = {
@@ -108,14 +111,17 @@ export function serializeContractOperation(operation: unknown, calls?: Map<strin
 			});
 		}
 		case ContractOperationType.CONTRACT_CALL: {
-			const accounts = op.accounts as { owner: unknown, id: unknown, writable: boolean }[];
+			const accounts = (op.accounts as { owner: unknown, id: unknown, writable: boolean }[]).map(account => ({ owner: accountString(account.owner), id: bytesHex(account.id), writable: account.writable }));
+			const contract = accountString(op.contract);
+			const data = bytesHex(op.data);
 			return({
 				type: op.type,
 				name: 'CONTRACT_CALL',
-				contract: accountString(op.contract),
-				accounts: accounts.map(account => ({ owner: accountString(account.owner), id: bytesHex(account.id), writable: account.writable })),
-				data: bytesHex(op.data),
-				gasLimit: BigInt(op.gasLimit as bigint | string).toString()
+				contract,
+				accounts,
+				data,
+				gasLimit: BigInt(op.gasLimit as bigint | string).toString(),
+				shieldedPool: shieldedPoolCallOp(contract, accounts, data)
 			});
 		}
 		case ContractOperationType.CONTRACT_ORDER: {

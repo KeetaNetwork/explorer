@@ -13,6 +13,7 @@ import { getCertificateHash } from '@keetanetwork/web-ui/helpers/keetanet-operat
 import { Numeric } from '@keetanetwork/web-ui/helpers/Numeric';
 import { asContractOperation, formatBytes, formatInteger, type ContractOperationJSON } from '@/helpers/contract';
 import middleSubstring from '@/helpers/middleSubstring';
+import { shieldedPoolOperationLabel } from '@/components/Contract/ShieldedPool';
 
 type GetVoteStapleResponse = Awaited<ReturnType<typeof ExplorerClientSDK.prototype.network.getVoteStaple>>
 
@@ -39,6 +40,14 @@ function renderContractOperation(operation: ContractOperationJSON) {
 				<Typography size="sm">{formatBytes(operation.codeSize)} of code</Typography>
 			</Fragment>);
 		case 'CONTRACT_CALL':
+			if (operation.shieldedPool) {
+				/* A pool call: its data holds nullifiers, commitments and notes, which are not shown */
+				return(<Fragment>
+					<Typography size="sm">{shieldedPoolOperationLabel(operation.shieldedPool)}</Typography>
+					<TextAccountLink publicKey={operation.contract} truncateChars={16} />
+					<Typography size="sm">Gas limit {formatInteger(operation.gasLimit)}</Typography>
+				</Fragment>);
+			}
 			return(<Fragment>
 				<Typography size="sm">{operation.name}</Typography>
 				<TextAccountLink publicKey={operation.contract} truncateChars={16} />

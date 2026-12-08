@@ -20,9 +20,14 @@ help:
 # Test target
 #
 .PHONY: test
-test:
-	@echo 'not implemented'
-	@exit 0
+test: test-deps
+	npm run vitest -- run
+
+# The tests need the API client built, but not a fresh install of the dependencies
+.PHONY: test-deps
+test-deps:
+	$(MAKE) -C ../server dist
+	@[ -f node_modules/.done ] || $(MAKE) node_modules
 
 #
 # Development server target
