@@ -43,6 +43,12 @@ export interface ExplorerConfig {
 	 * contracts; without it, contracts have no verification
 	 */
 	contractVerifierURL?: string
+
+	/**
+	 * Code hashes of shielded pool contracts, whose calls are shown as
+	 * deposits, transfers and withdrawals
+	 */
+	shieldedPoolCodeHashes?: string[]
 }
 
 export class Explorer {
@@ -64,7 +70,7 @@ export class Explorer {
             return;
         }
 
-        const config = { ...configOrInstance }
+        const config = { ...configOrInstance, shieldedPoolCodeHashes: configOrInstance.shieldedPoolCodeHashes ?? [] }
 
 		const networksAvailable = config.network.networksAvailable ?? [];
 		if (networksAvailable.length === 0) {

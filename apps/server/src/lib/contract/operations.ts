@@ -164,6 +164,13 @@ export interface ContractClient {
 	} | null>;
 	getContractCode(contract: GenericAccount | string): Promise<{ codeHash: string, code: Buffer } | null>;
 	listContractState(contract: GenericAccount | string, options?: { startAfter?: Buffer | string, limit?: number }): Promise<{ id: Buffer, version: bigint, data: Buffer }[]>;
+	/** One state account (clients that have it) */
+	getContractState?(contract: GenericAccount | string, id: Buffer | string): Promise<{ version: bigint, data: Buffer | null }>;
+	/** The events on a contract's chain, in the order its calls ran (clients that have it) */
+	listContractEvents?(contract: GenericAccount | string, options?: { after?: string | null, limit?: number }): Promise<{
+		events: { contract: GenericAccount, reporter: GenericAccount, name: string | null, attributes: [string, string][] }[];
+		after: string | null;
+	}>;
 }
 
 export function contractClient(client: object): ContractClient | null {

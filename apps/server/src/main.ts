@@ -3,6 +3,7 @@ import { ExplorerServer } from "./lib/explorer/server";
 import { assertLogLevels } from "./lib/logger/types";
 import { assertNetworkAlias } from "./lib/network";
 import { readLocalNetworkConfig } from "./lib/network/local";
+import { parseShieldedPoolCodeHashes } from "./lib/contract/shielded-pool";
 import { performance } from "node:perf_hooks";
 
 performance.mark("boot:start");
@@ -61,6 +62,12 @@ function main() {
 	 */
 	const contractVerifierURL = process.env.APP_CONTRACT_VERIFIER_URL || undefined;
 
+	/**
+	 * Code hashes of shielded pool contracts (hex, comma separated; optional:
+	 * without them, a pool is recognized by its config account's layout).
+	 */
+	const shieldedPoolCodeHashes = parseShieldedPoolCodeHashes(process.env.APP_SHIELDED_POOL_CODE_HASHES);
+
 	return ExplorerServer.main({
 		listenPort,
 		listenIP,
@@ -69,6 +76,7 @@ function main() {
 		logLevel: logLevel,
 		localNetwork,
 		contractVerifierURL,
+		shieldedPoolCodeHashes,
 
 		network: {
 			networksAvailable,

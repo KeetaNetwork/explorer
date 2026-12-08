@@ -16,7 +16,7 @@ import { NotFoundError } from "./errors";
  */
 function contractsOf(c: Context<WorkerEnv>): Contracts {
 	const explorer = c.get('explorer');
-	return(new Contracts(explorer.keetaNet.network, explorer.contractVerifier));
+	return(new Contracts(explorer.keetaNet.network, explorer.contractVerifier, { shieldedPoolCodeHashes: explorer.config.shieldedPoolCodeHashes }));
 }
 
 function assertContractAddress(contract: string): void {
@@ -247,6 +247,22 @@ const contract = new Hono<WorkerEnv>()
 			throw(new NotFoundError('Contract not found'));
 		}
 		return(jsonResponse(c, result));
+	})
+
+	/**
+	 * A shielded pool's public figures; `pool: null` if the contract is not
+	 * a pool
+	 */
+	.get('/:contract/pool', async (c) => {
+		const { contract } = c.req.param();
+		assertContractAddress(contract);
+
+		const contracts = contractsOf(c);
+		const record = await contracts.record(contract);
+		if (!record) {
+			throw(new NotFoundError('Contract not found'));
+		}
+		return(jsonResponse(c, { pool: await contracts.shieldedPoolSummary(contract) }));
 	})
 
 	/**

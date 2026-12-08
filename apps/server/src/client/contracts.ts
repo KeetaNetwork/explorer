@@ -121,6 +121,12 @@ export class ExplorerContractsSDK {
 		return(await response.json());
 	}
 
+	/** A shielded pool's public figures; `pool: null` if the contract is not a pool */
+	async pool(contract: string) {
+		const response = await this.client.contract[':contract'].pool.$get({ param: { contract } });
+		return(await response.json());
+	}
+
 	/** A page of the contract's calls, most recent first, decoded */
 	async calls(contract: string, query: { startBlock?: string, depth?: string } = {}) {
 		const response = await this.client.contract[':contract'].calls.$get({ param: { contract }, query });

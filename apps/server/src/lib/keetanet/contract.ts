@@ -21,6 +21,22 @@ import {
 	type ContractEffect
 } from '@/lib/contract/operations';
 import type { ContractVerificationStatus, ContractVerifier } from '@/lib/contract/verifier';
+import {
+	SHIELDED_POOL_CONFIG_ID,
+	SHIELDED_POOL_TREE_ID,
+	decodeShieldedPoolConfig,
+	decodeShieldedPoolTree,
+	describeShieldedPoolCall,
+	describeShieldedPoolState,
+	hasShieldedPoolAccounts,
+	latestShieldedPoolRoot,
+	shieldedPoolBaseUnits,
+	shieldedPoolTotals,
+	type ShieldedPoolCallDetails,
+	type ShieldedPoolConfig,
+	type ShieldedPoolRecognition,
+	type ShieldedPoolTotals
+} from '@/lib/contract/shielded-pool';
 
 type GenericAccount = ReturnType<typeof KeetaNetLib.lib.Account.fromPublicKeyString>;
 type Block = InstanceType<typeof KeetaNetLib.lib.Block>;
@@ -61,7 +77,8 @@ export type StateAccountDetails = {
 	data: string | null;
 	size: number;
 	kind: string | null;
-	matchedBy: StateAccountMatch['matchedBy'];
+	/** `layout`: a shielded pool's account, by the pool's fixed layout */
+	matchedBy: StateAccountMatch['matchedBy'] | 'layout';
 	seeds?: { [seedName: string]: string } | undefined;
 	alsoDecodesAs?: string[] | undefined;
 	value?: unknown;
@@ -118,6 +135,27 @@ export type ContractCallDetails = {
 	ranIn: { voteStapleHash: string, block: string } | null;
 	/** `null` until a staple has run the call */
 	outcome: ContractCallOutcomeDetails | null;
+	/** What a shielded pool's call shows, `null` for other contracts */
+	pool: ShieldedPoolCallDetails | null;
+};
+
+export type ShieldedPoolSummary = {
+	recognizedBy: ShieldedPoolRecognition;
+	config: ShieldedPoolConfig | null;
+	tree: { leafCount: string, rootCount: string, latestRoot: string } | null;
+	/** The pool's balance of its token (its book), base units */
+	balance: string | null;
+	/** Base units, from the pool's events; `null` if the client cannot list events */
+	totals: {
+		deposits: string;
+		withdrawals: string;
+		fees: string;
+		depositCount: number;
+		transferCount: number;
+		withdrawalCount: number;
+		/** `false` if only the first events were counted */
+		complete: boolean;
+	} | null;
 };
 
 export type ContractDeployDetails = {
@@ -142,6 +180,9 @@ const MAX_DEPLOY_SEARCH_PAGES = 20;
 const MAX_RUN_SEARCH_PAGES = 10;
 /** Calls whose run was found, by call: a run never changes */
 const MAX_CACHED_RUNS = 1000;
+/** Pages of a pool's events counted for its totals */
+const MAX_POOL_EVENT_PAGES = 100;
+const POOL_EVENT_PAGE = 100;
 
 /**
  * Contract code by network, contract and hash: code never changes for a
@@ -323,17 +364,33 @@ function stapleDate(staple: VoteStaple): number {
 	return(Math.max(...staple.blocks.map(block => block.date.getTime())));
 }
 
+/** The kind of a pool's own account a call names: every pool operation names only these */
+function shieldedPoolAccountKind(id: Buffer): 'config' | 'tree' | 'nullifier' {
+	const hex = id.toString('hex');
+	if (hex === SHIELDED_POOL_CONFIG_ID) {
+		return('config');
+	}
+	if (hex === SHIELDED_POOL_TREE_ID) {
+		return('tree');
+	}
+	return('nullifier');
+}
+
 /**
  * Contracts on a network
  */
 export class Contracts {
 	readonly #network: Network;
 	readonly #verifier: ContractVerifier | null;
+	readonly #poolCodeHashes: Set<string>;
 	readonly #interfaces = new Map<string, Promise<ContractInterface | null>>();
+	readonly #records = new Map<string, Promise<ContractRecord | null>>();
+	readonly #poolConfigs = new Map<string, Promise<ShieldedPoolConfig | null>>();
 
-	constructor(network: Network, verifier: ContractVerifier | null) {
+	constructor(network: Network, verifier: ContractVerifier | null, options: { shieldedPoolCodeHashes?: readonly string[] | undefined } = {}) {
 		this.#network = network;
 		this.#verifier = verifier;
+		this.#poolCodeHashes = new Set((options.shieldedPoolCodeHashes ?? []).map(hash => hash.toLowerCase()));
 	}
 
 	/**
@@ -359,6 +416,16 @@ export class Contracts {
 	 * client does not know contracts)
 	 */
 	async record(contract: string): Promise<ContractRecord | null> {
+		let found = this.#records.get(contract);
+		if (!found) {
+			found = this.#record(contract);
+			this.#records.set(contract, found);
+			found.catch(() => this.#records.delete(contract));
+		}
+		return(await found);
+	}
+
+	async #record(contract: string): Promise<ContractRecord | null> {
 		const client = this.#client;
 		if (!client) {
 			return(null);
@@ -523,6 +590,127 @@ export class Contracts {
 	}
 
 	/**
+	 * One of a contract's state accounts, `null` if it does not exist
+	 */
+	async #stateAccount(contract: string, id: string): Promise<Buffer | null> {
+		const client = this.#client;
+		if (!client) {
+			return(null);
+		}
+		if (client.getContractState) {
+			return((await client.getContractState(contract, id)).data);
+		}
+		const before = (BigInt(`0x${id}`) - 1n).toString(16).padStart(64, '0');
+		const [state] = await client.listContractState(contract, { startAfter: before, limit: 1 });
+		return(state && state.id.toString('hex') === id ? state.data : null);
+	}
+
+	async #poolConfig(contract: string): Promise<ShieldedPoolConfig | null> {
+		let found = this.#poolConfigs.get(contract);
+		if (!found) {
+			found = this.#stateAccount(contract, SHIELDED_POOL_CONFIG_ID).then(decodeShieldedPoolConfig, () => null);
+			this.#poolConfigs.set(contract, found);
+		}
+		return(await found);
+	}
+
+	/**
+	 * Whether a contract is a shielded pool: its code hash is a configured
+	 * pool's, or its config account is a v1 pool config. `marked` is
+	 * whether to read the config account of a contract whose code hash is
+	 * not configured (a call naming the pool's config account is marked).
+	 */
+	async shieldedPool(contract: string, marked = true): Promise<{ recognizedBy: ShieldedPoolRecognition, config: ShieldedPoolConfig | null } | null> {
+		if (!this.#client) {
+			return(null);
+		}
+		const record = await this.record(contract).catch(() => null);
+		if (!record) {
+			return(null);
+		}
+		const byHash = this.#poolCodeHashes.has(record.codeHash);
+		if (!byHash && !marked) {
+			return(null);
+		}
+		const config = await this.#poolConfig(contract);
+		if (byHash) {
+			return({ recognizedBy: 'code-hash', config });
+		}
+		return(config ? { recognizedBy: 'abi-marker', config } : null);
+	}
+
+	#describePoolStates(owner: string, accounts: { id: Buffer, version: bigint, data: Buffer | null }[]): StateAccountDetails[] {
+		return(accounts.map(account => {
+			const match = describeShieldedPoolState(account.id, account.data);
+			return({
+				owner,
+				id: account.id.toString('hex'),
+				version: account.version.toString(),
+				data: account.data === null ? null : account.data.toString('hex'),
+				size: account.data?.length ?? 0,
+				kind: match.kind,
+				matchedBy: match.kind ? 'layout' : null,
+				...(match.decoded ? { value: decodedToPlain(match.decoded), decoded: match.decoded } : {}),
+				...(match.error ? { error: match.error } : {})
+			});
+		}));
+	}
+
+	async #poolTotals(contract: string): Promise<{ totals: ShieldedPoolTotals, complete: boolean } | null> {
+		const client = this.#client;
+		if (!client?.listContractEvents) {
+			return(null);
+		}
+		let totals = shieldedPoolTotals([]);
+		let after: string | null = null;
+		for (let page = 0; page < MAX_POOL_EVENT_PAGES; page++) {
+			const result = await client.listContractEvents(contract, { after, limit: POOL_EVENT_PAGE });
+			totals = shieldedPoolTotals(result.events.filter(event => sameAccount(event.reporter, contract)), totals);
+			if (result.events.length < POOL_EVENT_PAGE || result.after === null) {
+				return({ totals, complete: true });
+			}
+			after = result.after;
+		}
+		return({ totals, complete: false });
+	}
+
+	/**
+	 * A shielded pool's public figures: its config, leaf count and latest
+	 * root, its book and what was deposited, withdrawn and paid in fees;
+	 * `null` if the contract is not a pool
+	 */
+	async shieldedPoolSummary(contract: string): Promise<ShieldedPoolSummary | null> {
+		const pool = await this.shieldedPool(contract);
+		if (!pool) {
+			return(null);
+		}
+		const { config } = pool;
+		const [treeData, balance, counted] = await Promise.all([
+			this.#stateAccount(contract, SHIELDED_POOL_TREE_ID).catch(() => null),
+			config ? this.#network.client.getBalance(contract, config.token).then(amount => amount.toString(), () => null) : null,
+			config ? this.#poolTotals(contract).catch(() => null) : null
+		]);
+		const tree = decodeShieldedPoolTree(treeData);
+		const base = (units: bigint) => config ? shieldedPoolBaseUnits(units, config.unitExp).toString() : units.toString();
+
+		return({
+			recognizedBy: pool.recognizedBy,
+			config,
+			tree: tree ? { leafCount: tree.leafCount.toString(), rootCount: tree.rootCount.toString(), latestRoot: latestShieldedPoolRoot(tree) } : null,
+			balance,
+			totals: counted ? {
+				deposits: base(counted.totals.depositUnits),
+				withdrawals: base(counted.totals.withdrawalUnits),
+				fees: base(counted.totals.feeUnits),
+				depositCount: counted.totals.deposits,
+				transferCount: counted.totals.transfers,
+				withdrawalCount: counted.totals.withdrawals,
+				complete: counted.complete
+			} : null
+		});
+	}
+
+	/**
 	 * Describe state accounts, matching each to a kind of account of the
 	 * contract's interface
 	 */
@@ -594,10 +782,16 @@ export class Contracts {
 		}
 
 		const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_STATE_LIMIT, MAX_STATE_LIMIT));
-		const [states, contractInterface] = await Promise.all([
+		const [states, pool] = await Promise.all([
 			client.listContractState(contract, { limit, ...(options.startAfter ? { startAfter: options.startAfter } : {}) }),
-			this.interfaceOf(contract)
+			this.shieldedPool(contract).catch(() => null)
 		]);
+		if (pool) {
+			const described = this.#describePoolStates(contract, states);
+			return({ states: described, nextCursor: states.length < limit ? null : described.at(-1)?.id ?? null, interfaceKnown: true });
+		}
+
+		const contractInterface = await this.interfaceOf(contract);
 
 		const candidates = contractInterface ? await this.#stateCandidates(contract, record, contractInterface) : [];
 		const described = this.describeStateAccounts(contract, states, contractInterface, candidates);
@@ -614,13 +808,18 @@ export class Contracts {
 		const { block, operation, outcome } = site;
 		const contract = publicKey(operation.contract);
 		const caller = publicKey(block.account);
-		const contractInterface = await this.interfaceOf(contract).catch(() => null);
+		const marked = hasShieldedPoolAccounts(contract, operation.accounts.map(account => ({ owner: publicKey(account.owner), id: account.id.toString('hex') })));
+		const pool = await this.shieldedPool(contract, marked).catch(() => null);
+		const contractInterface = pool ? null : await this.interfaceOf(contract).catch(() => null);
 
 		const instructionResult = contractInterface ? decodeInstruction(contractInterface, operation.data) : null;
 		const instruction = decodedOrError(instructionResult);
 
 		const candidates = [caller, contract, ...(instructionResult?.value ? addressesIn(instructionResult.value) : [])];
 		const kindOf = (accounts: { owner: GenericAccount, id: Buffer }[]): (string | null)[] => {
+			if (pool) {
+				return(accounts.map(account => sameAccount(account.owner, contract) ? shieldedPoolAccountKind(account.id) : null));
+			}
 			if (!contractInterface) {
 				return(accounts.map(() => null));
 			}
@@ -636,6 +835,9 @@ export class Contracts {
 			const readKinds = kindOf(outcome.reads);
 			const writes = outcome.writes.map(write => {
 				const owner = publicKey(write.owner);
+				if (pool && sameAccount(write.owner, contract)) {
+					return(this.#describePoolStates(owner, [{ id: write.id, version: write.version, data: write.data ?? null }])[0]);
+				}
 				const ownInterface = sameAccount(write.owner, contract) ? contractInterface : null;
 				return(this.describeStateAccounts(owner, [{ id: write.id, version: write.version, data: write.data ?? null }], ownInterface, candidates)[0]);
 			});
@@ -665,7 +867,16 @@ export class Contracts {
 			order: site.order,
 			instruction,
 			ranIn: site.ranIn ? { voteStapleHash: site.ranIn.staple.blocksHash.toString(), block: site.ranIn.block.hash.toString() } : null,
-			outcome: outcomeDetails
+			outcome: outcomeDetails,
+			pool: pool ? describeShieldedPoolCall({
+				contract,
+				caller,
+				data: operation.data,
+				funds: site.funds,
+				outcome: outcome && !outcome.failure ? { writes: outcome.writes.map(write => ({ owner: publicKey(write.owner), id: write.id, data: write.data ?? null })) } : null,
+				config: pool.config,
+				recognizedBy: pool.recognizedBy
+			}) : null
 		});
 	}
 
