@@ -94,3 +94,27 @@ The API's contract routes, under `/api/v1/contract`:
 Instruction data and state are decoded with the interface the verifier
 publishes (`keeta-contract-interface/v1`, a borsh schema), by
 `apps/server/src/lib/contract`.
+
+### Shielded pools
+
+A shielded pool's calls are shown as deposits, shielded transfers and
+withdrawals, decoded with the pool's fixed layout (pool ABI v1) by
+`apps/server/src/lib/contract/shielded-pool.ts`. A contract is a pool when
+its code hash is in `APP_SHIELDED_POOL_CODE_HASHES` (hex, comma separated;
+`SHIELDED_POOL_CODE_HASHES` for `scripts/start-dev-server.ts`), or when its
+config account has the pool layout (then marked "Pool layout only").
+
+Only public data is shown: a deposit's depositor and amount, a withdrawal's
+recipient and amount, a spend's relayer (the account that submitted it and
+paid its fees) and fee, how many nullifiers and commitments a call adds, its
+anchor age and gas. No page names a sender or recipient of a transfer, shows
+a call's nullifiers or commitments, decodes a note, or relates a spend to a
+deposit or an account. A relayer's account lists its spends as "Submitted
+pool call". The pool's page shows its book, what was deposited, withdrawn
+and paid in fees in all (from its events), its leaf count and latest root,
+and labels its state accounts (config, tree, and one spent nullifier each).
+`GET /api/v1/contract/:contract/pool` gives those figures.
+
+`make test` in `apps/web` runs the web app's tests (Vitest), which render
+each pool operation and check that no text or link suggests a sender or
+recipient of a transfer.

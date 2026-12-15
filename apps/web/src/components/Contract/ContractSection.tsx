@@ -16,6 +16,7 @@ import middleSubstring from '@/helpers/middleSubstring';
 import { completeDate } from '@/helpers/date';
 import { formatBytes } from '@/helpers/contract';
 import { ContractCallList, HexValue, StateAccountKind, StateAccountValue, StatusPill } from './ContractCallList';
+import { ShieldedPoolCard } from './ShieldedPool';
 import { textClass } from './DecodedValue';
 
 type ContractVerificationResponse = ContractVerificationStatus & { matchesCode: boolean };
@@ -467,6 +468,7 @@ function ContractView({ contracts, contract }: { contracts: ExplorerContractsSDK
 		{verified && verified.files.length > 0 && <SourceFilesCard contracts={contracts} contract={contract} files={verified.files} />}
 		{verified && verified.libraries.length > 0 && <LibrariesCard contracts={contracts} contract={contract} libraries={verified.libraries} />}
 
+		<ShieldedPoolCard contracts={contracts} contract={contract} />
 		<StateCard contracts={contracts} contract={contract} />
 		<CallsCard contracts={contracts} contract={contract} />
 	</>);

@@ -64,11 +64,14 @@ function localNetworkEnvironment(path: string): { server: Record<string, string>
 const localNetworkPath = process.env.KEETA_LOCAL_NETWORK;
 const local = localNetworkPath ? localNetworkEnvironment(localNetworkPath) : { server: {}, web: {} };
 const verifierURL = process.env.KEETA_CONTRACT_VERIFIER_URL;
+/* Code hashes of shielded pool contracts, comma separated */
+const shieldedPoolCodeHashes = process.env.SHIELDED_POOL_CODE_HASHES;
 
 const serverEnvironment = {
 	APP_LISTEN_PORT: String(apiPort),
 	...local.server,
 	...(verifierURL ? { APP_CONTRACT_VERIFIER_URL: verifierURL } : {}),
+	...(shieldedPoolCodeHashes ? { APP_SHIELDED_POOL_CODE_HASHES: shieldedPoolCodeHashes } : {}),
 };
 const webEnvironment = {
 	PORT: String(clientPort),

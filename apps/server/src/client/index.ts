@@ -285,7 +285,10 @@ export type {
 	ContractEffectDetails,
 	StateAccountDetails,
 	Decoded,
-	DecodedOrError
+	DecodedOrError,
+	ShieldedPoolSummary
 } from '@/lib/keetanet/contract';
+export type { ShieldedPoolAmount, ShieldedPoolCallDetails, ShieldedPoolConfig, ShieldedPoolRecognition, ShieldedPoolSpendDetails } from '@/lib/contract/shielded-pool';
+export { SHIELDED_POOL_CONFIG_ID, SHIELDED_POOL_TREE_ID, shieldedPoolCallOp, type ShieldedPoolOpName } from '@/lib/contract/shielded-pool-abi';
 export type { ContractVerification, ContractVerificationStatus, VerificationStatus } from '@/lib/contract/verifier';
 export type { ContractInterface } from '@/lib/contract/interface';

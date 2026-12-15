@@ -12,6 +12,7 @@ import TokenAmount from '@/components/TokenAmount';
 import middleSubstring from '@/helpers/middleSubstring';
 import { formatInteger } from '@/helpers/contract';
 import { DecodedValueView, InlineValue, textClass } from './DecodedValue';
+import { ShieldedPoolCallRow } from './ShieldedPool';
 
 dayjs.extend(relativeTime);
 
@@ -58,6 +59,40 @@ function Label({ children }: { children: ComponentChildren }) {
 }
 
 function Effect({ effect }: { effect: ContractEffectDetails }) {
+	if (effect.kind === 'payout') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Payout</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>from</Label>
+			<TextAccountLink publicKey={effect.contract} truncateChars={8} />
+			<Label>to</Label>
+			<TextAccountLink publicKey={effect.payee} truncateChars={8} />
+			{effect.external && <Label>(external {effect.external})</Label>}
+		</div>);
+	}
+	if (effect.kind === 'mint') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Mint</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>to</Label>
+			<TextAccountLink publicKey={effect.to} truncateChars={8} />
+		</div>);
+	}
+	if (effect.kind === 'burn') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Burn</Typography>
+			<TokenAmount amount={new Numeric(BigInt(effect.amount))} tokenPublicKey={effect.token} />
+			<Label>by</Label>
+			<TextAccountLink publicKey={effect.contract} truncateChars={8} />
+		</div>);
+	}
+	if (effect.kind === 'createToken') {
+		return(<div className='flex flex-wrap items-center gap-2'>
+			<Typography size="sm" weight='semibold'>Create token</Typography>
+			<TextAccountLink publicKey={effect.token} truncateChars={8} />
+			<Typography size="sm">name "{effect.name}", description "{effect.description}"</Typography>
+		</div>);
+	}
 	if (effect.kind === 'send') {
 		return(<div className='flex flex-wrap items-center gap-2'>
 			<Typography size="sm" weight='semibold'>Send</Typography>
@@ -99,13 +134,16 @@ export function StateAccountKind({ account }: { account: Pick<StateAccountDetail
 	}
 
 	const seeds = Object.entries(account.seeds ?? {});
-	const title = account.matchedBy === 'seeds'
+	const title = account.matchedBy === 'layout'
+		? 'A shielded pool account, by the pool layout'
+		: account.matchedBy === 'seeds'
 		? 'Its id is the one these seeds give'
 		: `Its data decodes as this kind's type${account.alsoDecodesAs ? ` (and as ${account.alsoDecodesAs.join(', ')})` : ''}, but no seeds tried give its id`;
 
 	return(<div className='flex flex-wrap items-center gap-2'>
 		<Typography size="sm" weight='semibold'>{account.kind}</Typography>
 		{account.matchedBy === 'type' && <StatusPill tone='warning' title={title}>by type</StatusPill>}
+		{account.matchedBy === 'layout' && account.kind === 'nullifier' && <StatusPill tone='neutral' title='A nullifier the pool has seen: the note it belongs to is spent'>spent</StatusPill>}
 		{seeds.map(([name, address]) => (
 			<span key={name} className='inline-flex items-center gap-1' title={title}>
 				<Label>{name}</Label>
@@ -187,6 +225,9 @@ function CallDetails({ call }: { call: ContractCallDetails }) {
 export function ContractCallList({ calls, showContract = false }: { calls: ContractCallDetails[], showContract?: boolean }) {
 	return(<div className='divide-y divide-slate-100'>
 		{calls.map(call => {
+			if (call.pool) {
+				return(<ShieldedPoolCallRow key={`${call.block}:${call.operationIndex}`} call={call} pool={call.pool} showContract={showContract} />);
+			}
 			const { outcome } = call;
 			const failed = outcome?.failure ?? null;
 			return(<div key={`${call.block}:${call.operationIndex}`} className={twMerge('p-4 flex flex-col gap-2', failed && 'bg-error/5')}>

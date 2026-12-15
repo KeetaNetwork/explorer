@@ -97,6 +97,32 @@ export type ContractEffect = {
 	name: string;
 	description: string;
 	metadata: string;
+} | {
+	kind: 'createToken';
+	contract: GenericAccount;
+	token: GenericAccount;
+	name: string;
+	description: string;
+	metadata: string;
+} | {
+	kind: 'mint';
+	contract: GenericAccount;
+	token: GenericAccount;
+	to: GenericAccount;
+	amount: bigint;
+} | {
+	kind: 'burn';
+	contract: GenericAccount;
+	token: GenericAccount;
+	amount: bigint;
+} | {
+	/** A payment to an account outside the staple, delivered in a staple of its own */
+	kind: 'payout';
+	contract: GenericAccount;
+	payee: GenericAccount;
+	token: GenericAccount;
+	amount: bigint;
+	external?: string | undefined;
 };
 
 export interface ContractCallOutcome {
@@ -164,6 +190,13 @@ export interface ContractClient {
 	} | null>;
 	getContractCode(contract: GenericAccount | string): Promise<{ codeHash: string, code: Buffer } | null>;
 	listContractState(contract: GenericAccount | string, options?: { startAfter?: Buffer | string, limit?: number }): Promise<{ id: Buffer, version: bigint, data: Buffer }[]>;
+	/** One state account (clients that have it) */
+	getContractState?(contract: GenericAccount | string, id: Buffer | string): Promise<{ version: bigint, data: Buffer | null }>;
+	/** The events on a contract's chain, in the order its calls ran (clients that have it) */
+	listContractEvents?(contract: GenericAccount | string, options?: { after?: string | null, limit?: number }): Promise<{
+		events: { contract: GenericAccount, reporter: GenericAccount, name: string | null, attributes: [string, string][] }[];
+		after: string | null;
+	}>;
 }
 
 export function contractClient(client: object): ContractClient | null {
