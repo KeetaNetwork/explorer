@@ -4,7 +4,7 @@ services:
       context: dist
       target: server-runner
       args:
-        NODE_IMAGE: "node:20.18.0-alpine"
+        NODE_IMAGE: "node:24-alpine"
 
     container_name: explorer-api
     ports:
