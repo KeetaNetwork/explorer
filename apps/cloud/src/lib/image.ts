@@ -29,6 +29,11 @@ type ConfigImageBuild = {
 	 * Docker options for the remote image
 	 */
 	dockerOptions?: Pick<DockerRemoteImageArgs, 'serviceAccount' | 'bucket' | 'provider' | 'registryUrl'>;
+
+	/**
+	 * The base image for the build stages, passed as the NODE_IMAGE build argument; the Dockerfile has no default
+	 */
+	nodeImage: pulumi.Input<string>;
 }
 
 type ConfigImageArgValue = Record<string, pulumi.Input<string>>;
@@ -52,11 +57,6 @@ export type ConfigImage = {
 	 * The build configuration for the Docker image
 	 */
 	build: ConfigImageBuild;
-
-	/**
-	 * Node image to use for the Docker build
-	 */
-	nodeImage?: string;
 }
 
 type Config = ConfigImage & {
@@ -86,7 +86,7 @@ export class Image extends pulumi.ComponentResource {
 		this.buildDirectory = this.config.build.directory ?? path.join(scriptDir, '..');
 
 		// Create the Docker image for the server service
-		const server = this.createImage('server-runner', config.nodeImage);
+		const server = this.createImage('server-runner', config.build.nodeImage);
 
 		this.images = { server };
 	}
@@ -94,12 +94,10 @@ export class Image extends pulumi.ComponentResource {
 	/**
 	 * Create a Docker image for the given build target
 	 */
-	private createImage(buildTarget: BuildTarget, nodeImage?: string) {
-		const buildArgs: ConfigImageArgValue = {}
-
-		if (nodeImage) {
-			buildArgs['NODE_IMAGE'] = nodeImage;
-		}
+	private createImage(buildTarget: BuildTarget, nodeImage: pulumi.Input<string>) {
+		const buildArgs: ConfigImageArgValue = {
+			NODE_IMAGE: nodeImage
+		};
 
 		let imageConfig: ConstructorParameters<typeof components.docker.DockerImage>[1] = {
 			versioning: this.getDockerImageVersioning(),

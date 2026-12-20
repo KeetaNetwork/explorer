@@ -31,7 +31,9 @@ const config: ConfigExplorerDeployment = {
 			bindPermissions: true
 		},
 		build: {
-			githubSha
+			githubSha,
+			// The nodejs-base-24 image for Node.js 24.24.0
+			nodeImage: 'us-central1-docker.pkg.dev/mimetic-algebra-344104/keeta/nodejs-base-24@sha256:3b4921948d43022cf07aff34e1b4b40a4654fb1ab76b4ac96828b5b8287d2795'
 		},
 	},
 	loadBalancer: {
