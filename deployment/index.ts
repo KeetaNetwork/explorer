@@ -32,8 +32,8 @@ const config: ConfigExplorerDeployment = {
 		},
 		build: {
 			githubSha,
-			// The nodejs-base-24 image the Dockerfile used as its default before NODE_IMAGE became required
-			nodeImage: 'us-central1-docker.pkg.dev/mimetic-algebra-344104/keeta/nodejs-base-24@sha256:35dad0b86faf6f794c3457cee95711ad346ed90ae028b3de8af0364f1d1dbe45'
+			// The nodejs-base-24 image for Node.js 24.24.0
+			nodeImage: 'us-central1-docker.pkg.dev/mimetic-algebra-344104/keeta/nodejs-base-24@sha256:3b4921948d43022cf07aff34e1b4b40a4654fb1ab76b4ac96828b5b8287d2795'
 		},
 	},
 	loadBalancer: {
