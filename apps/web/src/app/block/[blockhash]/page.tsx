@@ -123,7 +123,7 @@ export default function BlockPage({ params: { blockhash }}: { params: { blockhas
 					{ label: 'Version', value: currentBlock.version },
 					{ label: 'Purpose', value: Anchor.KeetaNet.lib.Block.Purpose[currentBlock.purpose] },
 					{ label: 'Account', type: "account", value: currentBlock.account },
-					{ label: `Signer${signatures.length === 0 ? '' : ' (MultiSig)'}`, type: "account", value: signatures[0] },
+					{ label: `Signer${signatures.length > 1 ? ' (MultiSig)' : ''}`, type: "account", value: signatures[0] },
 
 				]}
 			/>
