@@ -9,7 +9,7 @@ import { TableCard } from '@/components/TableCard';
 import { Typography } from '@keetanetwork/web-ui';
 import { TextCertificateLink } from '@/components/TextCertificateLink';
 import type { ExplorerClientSDK } from '@/libs/explorer-sdk';
-import { getCertificateHash } from '@keetanetwork/web-ui/helpers/keetanet-operations';
+import { getAdjustMethodName } from '@/helpers/keetanet';
 import { Numeric } from '@keetanetwork/web-ui/helpers/Numeric';
 
 type GetVoteStapleResponse = Awaited<ReturnType<typeof ExplorerClientSDK.prototype.network.getVoteStaple>>
@@ -102,8 +102,8 @@ const renderRow = (transaction: Block['operations'][number]) => {
 					<Typography size="sm">{transaction.type}</Typography>
 				</TableRowItem>
 				<TableRowItem className='col-span-8'>
-					<Typography size="sm">{transaction.operation.method}</Typography>
-					<TextCertificateLink hash={getCertificateHash(transaction.operation as any)} account={transaction.block.account} truncateChars={12} />
+					<Typography size="sm">{getAdjustMethodName(transaction.operation.method)}</Typography>
+					<TextCertificateLink hash={transaction.operation.certificateOrHash} account={transaction.block.account} truncateChars={12} />
 				</TableRowItem>
 			</Fragment>);
 		}
