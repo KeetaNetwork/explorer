@@ -40,15 +40,16 @@ const transaction = new Hono<WorkerEnv>()
 		const publicKey = query?.publicKey
 
 		const account = publicKey ? KeetaNetLib.lib.Account.fromPublicKeyString(publicKey) : null;
-		const history = await c.get('explorer').keetaNet.network.client.getHistory(account, { depth, startBlocksHash });
+		// Ask for one more staple than the page holds, to know if there is a next page
+		const history = await c.get('explorer').keetaNet.network.client.getHistory(account, { depth: depth + 1, startBlocksHash });
 
-		const voteStaples = history.flatMap(function({ voteStaple }) {
+		const voteStaples = history.slice(0, depth).map(function({ voteStaple }) {
 			return voteStaple;
 		});
 
 		const normalizedOperations = normalizeOperations(voteStaples, account)
 		const stapleOperations = normalizedOperations.map(normalizedOperationToJSONSerializable);
-		const nextCursor = (account && stapleOperations.find(op => op.block.$opening && account.comparePublicKey(op.block.account))) ? null : stapleOperations.at(-1)?.voteStapleHash
+		const nextCursor = history.length > depth ? voteStaples.at(-1)?.blocksHash.toString() ?? null : null;
 		
 		return jsonResponse(c, { nextCursor, stapleOperations });
 	})
